@@ -14,6 +14,9 @@ import {
   wrapArchitectureLabel, type ArchitectureRelationship, type ReferenceMode,
 } from "@/lib/reference-architecture-model";
 
+const OMITTED_PEOPLE_NODES = new Set(["builders", "partners"]);
+const visibleRelationshipsFor = (id: string | null, mode: ReferenceMode) =>
+  relationshipsFor(id, mode).filter((relationship) => !OMITTED_PEOPLE_NODES.has(relationship.id));
 const points = (p: [number, number][]) => p.map(([x, y]) => `${x},${y}`).join(" ");
 const center = (n: RefNode) => [n.x + n.w / 2, n.y + n.h / 2] as [number, number];
 const curve = (a: RefNode, b: RefNode) => {
@@ -46,7 +49,7 @@ export function CustomerArchitectureDiagram({ focus, mode, onPick }: {
   const uid = useId();
   const pal = useDiagramPalette();
   const traffic = trafficFocus(focus);
-  const relationships = relationshipsFor(focus, mode);
+  const relationships = visibleRelationshipsFor(focus, mode);
   const related = new Map(relationships.map((r) => [r.id, r]));
   const from = REF_DIAGRAM.nodes.find((n) => n.ref === focus);
   return (
@@ -59,7 +62,7 @@ export function CustomerArchitectureDiagram({ focus, mode, onPick }: {
         {f.label && <text x={f.lx} y={f.ly} fill={pal.frameLabel} fontSize={14} fontWeight={700} letterSpacing={1}>{f.label}</text>}
       </g>)}
       {REF_DIAGRAM.labels.map((l) => <text key={l.t} x={l.x} y={l.y} fill={pal.sectionLabel} fontSize={13} fontWeight={l.small ? 400 : 700} letterSpacing={l.small ? 0 : 1}>{l.small ? "Policies apply where configured" : l.t}</text>)}
-      {ARCHITECTURE_WIRES.map((w) => {
+      {ARCHITECTURE_WIRES.filter((w) => !OMITTED_PEOPLE_NODES.has(w.from ?? "") && !OMITTED_PEOPLE_NODES.has(w.to ?? "")).map((w) => {
         const st = ARCHITECTURE_LINE_STYLE[w.style];
         const selected = mode === "traffic" && focus !== null && traffic.wires.has(w.id);
         const quiet = mode !== "traffic" || (focus !== null && !selected);
@@ -73,7 +76,7 @@ export function CustomerArchitectureDiagram({ focus, mode, onPick }: {
         const st = RELATIONSHIP_STYLE[r.kind];
         return <path key={r.id} data-reference-relationship={`${focus}:${r.id}`} data-relationship-kind={r.kind} d={curve(from, to)} fill="none" stroke={pal.line(st.color)} strokeWidth={2.5} strokeDasharray={st.dash} />;
       })}
-      {REF_DIAGRAM.nodes.map((n) => {
+      {REF_DIAGRAM.nodes.filter((n) => !OMITTED_PEOPLE_NODES.has(n.ref)).map((n) => {
         const style = pal.nodes[n.kind] ?? pal.nodes[""];
         const selected = focus === n.ref;
         const relation = related.get(n.ref);
@@ -112,7 +115,7 @@ function RelationshipList({ rows, onPick }: { rows: ArchitectureRelationship[]; 
 }
 function ComponentDetails({ focus, mode, onPick }: { focus: string | null; mode: ReferenceMode; onPick: (id: string) => void }) {
   const entry = focus ? REFERENCE_ENTRIES[focus] : null;
-  const rows = relationshipsFor(focus, mode === "traffic" ? "coverage" : mode);
+  const rows = visibleRelationshipsFor(focus, mode === "traffic" ? "coverage" : mode);
   return <aside aria-label="Architecture component details" className="min-w-0 p-4">
     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{focus && PRODUCT_BY_ID[focus] ? PRODUCT_BY_ID[focus].pillar : "Workload scope"}</p>
     <h3 className="mt-1 font-semibold">{entry?.title ?? "Architecture overview"}</h3>
@@ -184,7 +187,7 @@ export function ReferenceArchitecture() {
         {REFERENCE_MODES.map((m) => <button key={m.id} type="button" aria-pressed={mode === m.id} disabled={m.id !== "traffic" && (!focus || (m.id === "integrations" && !PRODUCT_BY_ID[focus]))} onClick={() => setMode(m.id)} className={cn("rounded-md px-3 py-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50", mode === m.id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground")}>{m.label}</button>)}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2 text-sm"><span>Component</span><select value={focus ?? ""} onChange={(e) => e.target.value ? select(e.target.value) : reset()} className="h-9 max-w-[min(68vw,320px)] rounded-md border bg-background px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><option value="">All workloads</option>{REF.layers.map((l) => <optgroup key={l.id} label={l.label}>{l.surfaces.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}</optgroup>)}{REF.pillars.map((p) => <optgroup key={p.id} label={p.label}>{p.products.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}</optgroup>)}</select></label>
+        <label className="flex items-center gap-2 text-sm"><span>Component</span><select value={focus ?? ""} onChange={(e) => e.target.value ? select(e.target.value) : reset()} className="h-9 max-w-[min(68vw,320px)] rounded-md border bg-background px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><option value="">All workloads</option>{REF.layers.map((l) => <optgroup key={l.id} label={l.label}>{l.surfaces.filter((s) => !OMITTED_PEOPLE_NODES.has(s.id)).map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}</optgroup>)}{REF.pillars.map((p) => <optgroup key={p.id} label={p.label}>{p.products.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}</optgroup>)}</select></label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sources} onChange={(e) => setSources(e.target.checked)} />Include references</label>
         {focus && <Button variant="ghost" size="sm" onClick={reset}><RotateCcw className="size-3.5" aria-hidden="true" />Reset</Button>}
       </div>
@@ -211,7 +214,7 @@ export function ReferenceArchitecture() {
       </section>
     </div>
     <p className="text-xs text-muted-foreground">Download PDF captures the visible architecture, selected connection view, limits and included references. Sharing a PDF does not grant access to the app.</p>
-    <details className="rounded-lg border bg-card p-3"><summary className="cursor-pointer text-sm font-semibold">Accessible connection list</summary><div className="mt-2">{mode === "traffic" ? <ul className="flex flex-col gap-2 text-sm">{ARCHITECTURE_WIRES.filter((w) => w.from && w.to).map((w) => <li key={w.id}>{REFERENCE_ENTRIES[w.from!]?.title} — {REFERENCE_ENTRIES[w.to!]?.title}<span className="text-muted-foreground"> · {ARCHITECTURE_LINE_STYLE[w.style].label}{w.label ? ` · ${w.label}` : ""}</span></li>)}</ul> : <RelationshipList rows={relationshipsFor(focus, mode)} onPick={select} />}</div></details>
+    <details className="rounded-lg border bg-card p-3"><summary className="cursor-pointer text-sm font-semibold">Accessible connection list</summary><div className="mt-2">{mode === "traffic" ? <ul className="flex flex-col gap-2 text-sm">{ARCHITECTURE_WIRES.filter((w) => w.from && w.to && !OMITTED_PEOPLE_NODES.has(w.from) && !OMITTED_PEOPLE_NODES.has(w.to)).map((w) => <li key={w.id}>{REFERENCE_ENTRIES[w.from!]?.title} — {REFERENCE_ENTRIES[w.to!]?.title}<span className="text-muted-foreground"> · {ARCHITECTURE_LINE_STYLE[w.style].label}{w.label ? ` · ${w.label}` : ""}</span></li>)}</ul> : <RelationshipList rows={visibleRelationshipsFor(focus, mode)} onPick={select} />}</div></details>
     <ContentReview tab="reference" />
     <Dialog open={expanded} onOpenChange={setExpanded}><DialogContent onCloseAutoFocus={(e) => { e.preventDefault(); expandButton.current?.focus(); }} className="h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-none content-start p-4 sm:max-w-none"><DialogHeader className="pr-8"><DialogTitle>AI security reference architecture</DialogTitle><DialogDescription>{modeLabel} · {title}</DialogDescription></DialogHeader><div className="min-w-0 overflow-x-auto rounded-xl" style={{ background: pal.canvas }}><CustomerArchitectureDiagram focus={focus} mode={mode} onPick={select} /></div><Legend mode={mode} /><p className="text-xs text-muted-foreground">{REF.scopeNote}</p></DialogContent></Dialog>
   </div>;
